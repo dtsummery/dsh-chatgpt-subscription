@@ -154,13 +154,40 @@ describe('MiniMax image and audio media tools', () => {
       throw new Error('unexpected URL ' + url)
     }) as typeof fetch
     const result = await toolsWith(fetchFn).get('minimax_generate_music')!.execute({ requests: [{
-      prompt: 'A calm piano theme', outputPath: 'music.mp3', lyrics: 'soft lights tonight', sampleRate: 44100, bitrate: 128000,
+      prompt: 'A calm piano theme', outputPath: 'music.mp3', lyrics: 'soft lights tonight', sampleRate: '44100', bitrate: '128000',
     }] }, exec as never)
     expect(result).toMatchObject({ totalSucceeded: 1, totalFailed: 0 })
     expect(wireBody?.requests[0]).toEqual({
       prompt: 'A calm piano theme', output_file: 'slot_0.mp3', format: 'mp3', lyrics: 'soft lights tonight', sample_rate: 44100, bitrate: 128000,
     })
   })
+  it('accepts the string enums Gemini needs while sending numbers upstream', async () => {
+    let wireBody: { requests: Record<string, unknown>[] } | undefined
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/batch_text_to_music')) {
+        wireBody = JSON.parse(String(init?.body))
+        return success({ success_items: [{ output_file: 'slot_0.mp3', output_url: 'https://cdn.example.com/music.mp3' }] })
+      }
+      if (url === 'https://cdn.example.com/music.mp3') return new Response(new Uint8Array([3, 4]), { status: 200 })
+      throw new Error('unexpected URL ' + url)
+    }) as typeof fetch
+    const tool = toolsWith(fetchFn).get('minimax_generate_music')!
+    const properties = (tool.parameters as {
+      properties: { requests: { items: { properties: Record<string, { type: string; enum?: string[] }> } } }
+    }).properties.requests.items.properties
+    // Gemini's function schema requires string enum entries: an integer enum
+    // reaches it as an empty string and fails the whole request.
+    expect(properties.sampleRate).toEqual({ type: 'string', enum: ['16000', '24000', '32000', '44100'] })
+    expect(properties.bitrate).toEqual({ type: 'string', enum: ['32000', '64000', '128000', '256000'] })
+
+    const result = await tool.execute({ requests: [{
+      prompt: 'A calm piano theme', outputPath: 'music.mp3', sampleRate: '44100', bitrate: '128000',
+    }] }, exec as never)
+    expect(result).toMatchObject({ totalSucceeded: 1, totalFailed: 0 })
+    expect(wireBody?.requests[0]).toMatchObject({ sample_rate: 44100, bitrate: 128000 })
+  })
+
   it('normalizes voice presets', async () => {
     const fetchFn = vi.fn(async () => success({ data: [{ voice_id: 'v1', voice_name: 'Clear voice' }] })) as typeof fetch
     const result = await toolsWith(fetchFn).get('minimax_list_voices')!.execute({}, exec as never)

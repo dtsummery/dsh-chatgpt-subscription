@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **[antigravity-acp] 修复默认思考档位不生效**：模型解析此前把 `efforts[0]`（最低档）写成 `defaultEffort`，DSH 会把它物化进每次请求，导致设置页保存的默认档位被覆盖；现在读取设置并在模型支持该档位时上报，未设置或不支持时省略，交由官方默认。子代理入口同样回退到线路默认档位，并支持按 `model-<level>` 变体应用档位。
+- **[minimax-code] 修复 Gemini/ACP 因音乐工具枚举拒绝整轮请求**：`minimax_generate_music` 的 `sampleRate`/`bitrate` 改用字符串枚举，执行时再解析为数字，避免 ACP 转发工具 schema 后触发 `enum[N]: cannot be empty`。
+
 ## 1.8.0 - 2026-12-04
 
 - **[qoder] 降低长会话首字延迟**：默认上下文预算从目录的 1M 收紧到 500K，避免历史无限增长把首字拖到几十秒；需要更大窗口时可用 `DSH_QODER_CONTEXT_WINDOW_CAP` 放宽。

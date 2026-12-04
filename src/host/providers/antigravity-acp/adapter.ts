@@ -383,8 +383,17 @@ export class AntigravityAcpAdapter extends LlmAdapter {
   }
 
   async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    const view = await this.options.loadCatalog({ signal }).catch(() => undefined)
-    return toResolvedModelInfo(provider, findModel(view?.models ?? [], model), this.observedContextWindows.get(model))
+    if (signal?.aborted) throw new LlmError('Antigravity ACP model resolution aborted.', 'ABORTED')
+    const [settings, view] = await Promise.all([
+      this.options.settings.read(),
+      this.options.loadCatalog({ signal }).catch(() => undefined),
+    ])
+    return toResolvedModelInfo(
+      provider,
+      findModel(view?.models ?? [], model),
+      this.observedContextWindows.get(model),
+      settings.defaultReasoningEffort,
+    )
   }
 
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {

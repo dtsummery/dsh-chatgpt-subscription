@@ -217,15 +217,20 @@ export function toModelInfo(provider: string, model: AntigravityAcpModelDto): Ll
  * @param provider - Registered provider route.
  * @param model - One collapsed model.
  * @param observedContextWindow - Window the server reported for this model in a live turn, when it did.
+ * @param defaultReasoningEffort - Configured default level, when the model publishes it.
  * @returns Harness-facing resolved model info, with `reasoning` only when a ladder was published.
  */
 export function toResolvedModelInfo(
   provider: string,
   model: AntigravityAcpModelDto,
   observedContextWindow?: number,
+  defaultReasoningEffort: string | null = null,
 ): LlmResolvedModelInfo {
   const base = toModelInfo(provider, model)
   const contextWindow = observedContextWindow ?? model.contextWindow ?? defaultContextWindow(model.id)
+  const defaultEffort = defaultReasoningEffort !== null && model.efforts.includes(defaultReasoningEffort)
+    ? defaultReasoningEffort
+    : undefined
   return {
     ...base,
     context: { contextWindow },
@@ -234,7 +239,7 @@ export function toResolvedModelInfo(
       : {
           reasoning: {
             efforts: model.efforts.map((id) => ({ id: id as never, name: id })),
-            defaultEffort: model.efforts[0] as never,
+            ...(defaultEffort === undefined ? {} : { defaultEffort: defaultEffort as never }),
           },
         }),
   }

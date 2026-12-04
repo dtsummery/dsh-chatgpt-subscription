@@ -302,6 +302,26 @@ describe('AntigravityAcpAdapter', () => {
     }
   })
 
+  it('resolves the configured default thinking level instead of the lowest rung', async () => {
+    const harness = adapterHarness()
+    try {
+      // Before the fix the resolved route always declared efforts[0] (`low`),
+      // and DSH materializes that into every request, overriding the setting.
+      expect((await harness.adapter.resolveModel('antigravity-acp', 'gemini-4-carbon')).reasoning?.defaultEffort)
+        .toBeUndefined()
+      await harness.settings.update({ defaultReasoningEffort: 'high' })
+      expect((await harness.adapter.resolveModel('antigravity-acp', 'gemini-4-carbon')).reasoning?.defaultEffort)
+        .toBe('high')
+      // A level the model does not publish is dropped, not sent.
+      await harness.settings.update({ defaultReasoningEffort: 'max' })
+      expect((await harness.adapter.resolveModel('antigravity-acp', 'gemini-4-carbon')).reasoning?.defaultEffort)
+        .toBeUndefined()
+    } finally {
+      await harness.adapter.dispose()
+      harness.dispose()
+    }
+  })
+
   it('maps the model ladder and hides models the user switched off', async () => {
     const harness = adapterHarness()
     try {

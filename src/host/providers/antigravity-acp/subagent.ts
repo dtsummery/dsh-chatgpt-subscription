@@ -202,7 +202,15 @@ export function createProvider(options: AntigravityAcpSubagentOptions): Antigrav
         const launch = await options.resolveLaunch()
         const task = promptText(request.prompt)
         let settled = false
-        const running = startRun(launch, request.cwd, task, settings.permissionPolicy, options, request)
+        const running = startRun(
+          launch,
+          request.cwd,
+          task,
+          settings.permissionPolicy,
+          options,
+          request,
+          settings.defaultReasoningEffort,
+        )
         // The run's own settlement is the normal exit; a dispose without settle is
         // the cancellation path, and both must hand the budget back exactly once.
         void running.result.then(release, release)
@@ -231,10 +239,11 @@ function startRun(
   permissionPolicy: 'reject' | 'allow',
   options: AntigravityAcpSubagentOptions,
   request: AntigravitySubagentStartRequest,
+  defaultEffort: string | null,
 ): { client: AcpClient; result: Promise<AntigravitySubagentResult>; settle(result: AntigravitySubagentResult): void; output(): readonly ContentBlock[] } {
   const signal = request.signal
   const model = textField(request.agentOptions?.model)
-  const effort = textField(request.agentOptions?.reasoningEffort)
+  const effort = textField(request.agentOptions?.reasoningEffort) ?? textField(defaultEffort) ?? undefined
   let settle: (result: AntigravitySubagentResult) => void = () => undefined
   const result = new Promise<AntigravitySubagentResult>((resolve) => {
     settle = resolve
@@ -291,12 +300,25 @@ function startRun(
       // prompt: a rejected model fails the run here, because answering on a
       // different model would be an answer to a request nobody made. A thinking
       // level the account does not publish stays a preference and is dropped.
+      let afterModel: Record<string, unknown> | undefined
       if (model !== undefined) {
-        await client.request('session/set_config_option', { sessionId, configId: 'model', value: model })
+        afterModel = asRecord(await client.request('session/set_config_option', { sessionId, configId: 'model', value: model }))
       }
       if (effort !== undefined) {
-        await client.request('session/set_config_option', { sessionId, configId: 'thought_level', value: effort })
-          .catch(() => undefined)
+        const levels = configOptionValues(afterModel, 'thought_level')
+        if (levels === undefined || levels.includes(effort)) {
+          await client.request('session/set_config_option', { sessionId, configId: 'thought_level', value: effort })
+            .catch(() => undefined)
+        } else if (model !== undefined) {
+          // Some models publish a level as a tier variant rather than as a
+          // thought_level option; selecting that variant is the only way the
+          // server accepts the level.
+          await client.request('session/set_config_option', {
+            sessionId,
+            configId: 'model',
+            value: `${model}-${effort}`,
+          }).catch(() => undefined)
+        }
       }
       const answer = asRecord(await withTimeout(client.request('session/prompt', {
         sessionId,
@@ -348,6 +370,29 @@ function mapStopReason(value: string | undefined): AntigravitySubagentStopReason
     default:
       return 'error'
   }
+}
+
+/**
+ * The values a `session/set_config_option` result lists for one option.
+ *
+ * @param result - The response payload, when the server sent one.
+ * @param configId - Option id to read, such as `thought_level`.
+ * @returns The accepted values, or undefined when the answer carried no options.
+ */
+function configOptionValues(result: Record<string, unknown> | undefined, configId: string): string[] | undefined {
+  const options = result?.configOptions
+  if (!Array.isArray(options)) return undefined
+  for (const entry of options) {
+    const record = asRecord(entry)
+    if (record?.id !== configId) continue
+    const values = record.options
+    if (!Array.isArray(values)) return undefined
+    return values.flatMap((option) => {
+      const value = asRecord(option)?.value
+      return typeof value === 'string' ? [value] : []
+    })
+  }
+  return undefined
 }
 
 function withTimeout<T>(promise: Promise<T>, budgetMs: number): Promise<T> {
