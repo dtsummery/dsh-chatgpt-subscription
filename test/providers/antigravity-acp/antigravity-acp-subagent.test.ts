@@ -3,13 +3,15 @@
  * that has to happen on a harness without a `subagents` service.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createProvider, registerAntigravityAcpSubagent } from '../../../src/host/providers/antigravity-acp/subagent.ts'
 import { AntigravityAcpSettingsStore } from '../../../src/host/providers/antigravity-acp/settings.ts'
 
 const SERVER = `
+import { appendFileSync } from 'node:fs'
+const log = process.argv[2]
 let buffer = ''
 process.stdin.setEncoding('utf8')
 const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n')
@@ -23,6 +25,11 @@ process.stdin.on('data', (chunk) => {
     const request = JSON.parse(line)
     if (request.method === 'initialize') { reply(request.id, { protocolVersion: 1, authMethods: [] }); continue }
     if (request.method === 'session/new') { reply(request.id, { sessionId: 's1' }); continue }
+    if (request.method === 'session/set_config_option') {
+      if (log) appendFileSync(log, JSON.stringify({ configId: request.params.configId, value: request.params.value }) + '\\n')
+      reply(request.id, { configOptions: [{ id: 'thought_level', type: 'select', options: [{ value: 'low' }, { value: 'high' }] }] })
+      continue
+    }
     if (request.method === 'session/prompt') {
       process.stdout.write(JSON.stringify({
         jsonrpc: '2.0',
@@ -37,16 +44,25 @@ process.stdin.on('data', (chunk) => {
 })
 `
 
-function harness(): { options: never; dispose(): void } {
+function harness(): {
+  options: never
+  settings: AntigravityAcpSettingsStore
+  logPath: string
+  dispose(): void
+} {
   const dir = mkdtempSync(join(tmpdir(), 'acp-subagent-test-'))
   const server = join(dir, 'server.mjs')
+  const logPath = join(dir, 'config.log')
   writeFileSync(server, SERVER, 'utf8')
+  writeFileSync(logPath, '', 'utf8')
   const settings = new AntigravityAcpSettingsStore(join(dir, 'settings.json'))
   return {
     options: {
-      resolveLaunch: async () => ({ command: process.execPath, args: [server] }),
+      resolveLaunch: async () => ({ command: process.execPath, args: [server, logPath] }),
       settings,
     } as never,
+    settings,
+    logPath,
     dispose: () => rmSync(dir, { recursive: true, force: true }),
   }
 }
@@ -75,6 +91,24 @@ describe('Antigravity subagent provider', () => {
       const result = await run.result
       expect(result.stopReason).toBe('completed')
       expect(result.output.map((block) => (block.type === 'text' ? block.text : '')).join('')).toContain('child answer')
+      await run.dispose()
+    } finally {
+      space.dispose()
+    }
+  })
+
+  it('applies the line default thinking level when the caller names none', async () => {
+    const space = harness()
+    try {
+      await space.settings.update({ defaultReasoningEffort: 'high' })
+      const provider = createProvider(space.options)
+      const run = await provider.start({ cwd: process.cwd(), prompt: [{ type: 'text', text: 'do the thing' }] } as never)
+      await run.result
+      const applied = readFileSync(space.logPath, 'utf8')
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .map((line) => JSON.parse(line) as { configId: string; value: string })
+      expect(applied).toContainEqual({ configId: 'thought_level', value: 'high' })
       await run.dispose()
     } finally {
       space.dispose()

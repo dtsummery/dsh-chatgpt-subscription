@@ -106,10 +106,20 @@ describe('toResolvedModelInfo', () => {
     expect(info.context).toEqual({ contextWindow: 262_144 })
   })
 
-  it('declares exactly the published ladder', () => {
-    const info = toResolvedModelInfo('antigravity-acp', { id: 'm', name: 'M', efforts: ['low', 'high'] })
-    expect(info.reasoning?.efforts.map((effort) => effort.id)).toEqual(['low', 'high'])
-    expect(info.reasoning?.defaultEffort).toBe('low')
+  it('declares the published ladder and only the configured default', () => {
+    const model = { id: 'm', name: 'M', efforts: ['low', 'high'] }
+    const unset = toResolvedModelInfo('antigravity-acp', model)
+    expect(unset.reasoning?.efforts.map((effort) => effort.id)).toEqual(['low', 'high'])
+    // Nothing configured means the provider's own default; DSH spells that as
+    // an absent defaultEffort, and inventing the lowest level here overrode
+    // every user setting in the picker.
+    expect(unset.reasoning?.defaultEffort).toBeUndefined()
+
+    const configured = toResolvedModelInfo('antigravity-acp', model, undefined, 'high')
+    expect(configured.reasoning?.defaultEffort).toBe('high')
+
+    const unsupported = toResolvedModelInfo('antigravity-acp', model, undefined, 'max')
+    expect(unsupported.reasoning?.defaultEffort).toBeUndefined()
   })
 })
 

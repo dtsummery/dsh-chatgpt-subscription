@@ -63,8 +63,11 @@ function requestArray(value: unknown, maximum: number): RecordValue[] {
   })
 }
 function optionalNumber(row: RecordValue, key: string, minimum: number, maximum: number, integer = false): number | undefined {
-  const value = row[key]
-  if (value === undefined) return undefined
+  const raw = row[key]
+  if (raw === undefined) return undefined
+  // Enum-bearing tools advertise numeric choices as strings so that
+  // Gemini/ACP can carry them; accept either spelling here.
+  const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw
   if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > maximum || (integer && !Number.isInteger(value))) {
     throw new HarnessError(key + ' must be ' + (integer ? 'an integer ' : '') + 'from ' + minimum + ' through ' + maximum, 'MINIMAX_MEDIA_ARGUMENT_INVALID')
   }
@@ -333,7 +336,10 @@ function createMusicGeneration(ctx: Context, options: MinimaxMediaToolOptions) {
     description: 'Generate up to 5 music tracks with MiniMax from prompts and optional lyrics. Supports mp3, wav or pcm output. Generation is billed; do not retry a refused call automatically. Only available on the minimax-code provider.',
     parameters: { requests: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
       prompt: { type: 'string', required: true }, outputPath: { type: 'string', required: true }, lyrics: { type: 'string' },
-      sampleRate: { type: 'integer', enum: [16000, 24000, 32000, 44100] }, bitrate: { type: 'integer', enum: [32000, 64000, 128000, 256000] },
+      // Gemini/ACP requires string enum values; integer enums are serialized as
+      // empty strings and the whole request fails with `enum[N]: cannot be empty`.
+      sampleRate: { type: 'string', enum: ['16000', '24000', '32000', '44100'] },
+      bitrate: { type: 'string', enum: ['32000', '64000', '128000', '256000'] },
       format: { type: 'string', enum: ['mp3', 'wav', 'pcm'] },
     } } } },
     output: MEDIA_OUTPUT, timeoutMs: GENERATION_TIMEOUT_MS, isConcurrencySafe: () => false,

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **[antigravity-acp] 修复默认思考档位不生效**：模型解析此前把 `efforts[0]`（最低档）写成 `defaultEffort`，DSH 会把它物化进每次请求，导致设置页保存的默认档位被覆盖；现在读取设置并在模型支持该档位时上报，未设置或不支持时省略，交由官方默认。子代理入口同样回退到线路默认档位，并支持按 `model-<level>` 变体应用档位。
+- **[minimax-code] 修复 Gemini/ACP 因音乐工具枚举拒绝整轮请求**：`minimax_generate_music` 的 `sampleRate`/`bitrate` 改用字符串枚举，执行时再解析为数字，避免 ACP 转发工具 schema 后触发 `enum[N]: cannot be empty`。
+
 ## 1.7.0 - 2026-12-04
 
 - **[minimax-m4] 新增精简思考示范开关（默认关闭）**：开启后在 MiniMax M4 的对话请求前按固定间隔插入笔记式思考示范，Qoder 以 `reasoning_content` 回放、MiniMax Code 以未签名 `thinking` 块回放，其余线路不放行。实测思考整体更短、答案不变。
