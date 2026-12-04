@@ -1,4 +1,4 @@
-import type { GenerateOptions, Message, OutboundContentBlock, StreamChunk, TokenUsage } from '../../common/llm-compat.ts'
+import type { ContentBlock, GenerateOptions, Message, OutboundContentBlock, StreamChunk, TokenUsage } from '../../common/llm-compat.ts'
 import { LlmError, formatMidConversationSystemReminder } from '../../common/llm-compat.ts'
 import { toToolCallId } from '../../common/brand-compat.ts'
 import { stripMetaSchema } from '../../common/tool-schema.ts'
@@ -86,6 +86,35 @@ function responseMessageContent(
   return parts
 }
 
+/** Images carried inside one tool result, ready for an inline data URL. */
+function relayOneToolImages(
+  content: readonly ContentBlock[],
+  images: ResolvedRequestImages,
+  accepted: boolean,
+): Array<{ mediaType: string; data: string }> {
+  if (!accepted) return []
+  return relayOneImageParts(content, images, accepted)
+    .filter((part): part is { mediaType: string; data: string } => !('unavailable' in part))
+}
+
+/** Responses call output: text plus images, or the legacy plain string. */
+function relayOneResponsesToolOutput(
+  content: readonly ContentBlock[],
+  images: ResolvedRequestImages,
+  accepted: boolean,
+): string | Record<string, unknown>[] {
+  const text = relayOneTextOf(content)
+  const toolImages = relayOneToolImages(content, images, accepted)
+  if (toolImages.length === 0) return text
+  return [
+    { type: 'input_text', text },
+    ...toolImages.map(image => ({
+      type: 'input_image',
+      image_url: 'data:' + image.mediaType + ';base64,' + image.data,
+    })),
+  ]
+}
+
 /** Standard OpenAI Responses request; no Codex subscription-only headers or Lite items. */
 export function buildRelayOneResponsesRequest(
   options: GenerateOptions,
@@ -114,9 +143,22 @@ export function buildRelayOneResponsesRequest(
     const toolResult = relayOneToolResult(message)
     if (toolResult !== undefined) {
       const callId = String(toolResult.toolCallId)
-      const output = relayOneTextOf(toolResult.content)
+      const output = relayOneResponsesToolOutput(toolResult.content, images, entry.supportsImages)
       if (knownCalls.has(callId)) input.push({ type: 'function_call_output', call_id: callId, output })
-      else input.push({ role: 'user', content: [{ type: 'input_text', text: 'Tool result for unavailable call ' + callId + ':\n' + output }] })
+      else {
+        const text = 'Tool result for unavailable call ' + callId + ':\n' + relayOneTextOf(toolResult.content)
+        const toolImages = relayOneToolImages(toolResult.content, images, entry.supportsImages)
+        input.push({
+          role: 'user',
+          content: [
+            { type: 'input_text', text },
+            ...toolImages.map(image => ({
+              type: 'input_image',
+              image_url: 'data:' + image.mediaType + ';base64,' + image.data,
+            })),
+          ],
+        })
+      }
       continue
     }
     const replay = message.role === 'assistant'
@@ -215,8 +257,33 @@ export function buildRelayOneChatRequest(
     if (toolResult !== undefined) {
       const callId = String(toolResult.toolCallId)
       const output = relayOneTextOf(toolResult.content)
-      if (knownCalls.has(callId)) messages.push({ role: 'tool', tool_call_id: callId, content: output })
-      else messages.push({ role: 'user', content: 'Tool result for unavailable call ' + callId + ':\n' + output })
+      const toolImages = relayOneToolImages(toolResult.content, images, entry.supportsImages)
+      if (knownCalls.has(callId)) {
+        messages.push({ role: 'tool', tool_call_id: callId, content: output })
+        if (toolImages.length > 0) {
+          messages.push({
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Images returned by tool call ' + callId + ':' },
+              ...toolImages.map(image => ({
+                type: 'image_url',
+                image_url: { url: 'data:' + image.mediaType + ';base64,' + image.data },
+              })),
+            ],
+          })
+        }
+      } else {
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Tool result for unavailable call ' + callId + ':\n' + output },
+            ...toolImages.map(image => ({
+              type: 'image_url',
+              image_url: { url: 'data:' + image.mediaType + ';base64,' + image.data },
+            })),
+          ],
+        })
+      }
       continue
     }
     if (message.role === 'assistant') {

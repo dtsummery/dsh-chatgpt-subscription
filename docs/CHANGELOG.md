@@ -2,14 +2,11 @@
 
 ## Unreleased
 
+- **[relayone] 修复工具结果里的本地图片只送文件名**：`read_image` 等工具返回的图片此前被 `relayOneTextOf` 降成 `[image: 文件名]`，请求里没有任何图片载荷。Responses 现在把 `function_call_output.output` 扩为 `input_text` + `input_image` 数组；Chat 保持 `role:"tool"` 的调用 ID 与文字，并把图片作为紧随其后的用户消息发送，兼容不接受 tool 消息内图片的网关。离线请求映射测试直接断言 base64 图片载荷存在。
 - **[antigravity-acp] 修复默认思考档位不生效**：模型解析此前把 `efforts[0]`（最低档）写成 `defaultEffort`，DSH 会把它物化进每次请求，导致设置页保存的默认档位被覆盖；现在读取设置并在模型支持该档位时上报，未设置或不支持时省略，交由官方默认。子代理入口同样回退到线路默认档位，并支持按 `model-<level>` 变体应用档位。
 - **[minimax-code] 修复 Gemini/ACP 因音乐工具枚举拒绝整轮请求**：`minimax_generate_music` 的 `sampleRate`/`bitrate` 改用字符串枚举，执行时再解析为数字，避免 ACP 转发工具 schema 后触发 `enum[N]: cannot be empty`。
 
 ## 1.8.0 - 2026-12-04
-
-- **[qoder] 降低长会话首字延迟**：默认上下文预算从目录的 1M 收紧到 500K，避免历史无限增长把首字拖到几十秒；需要更大窗口时可用 `DSH_QODER_CONTEXT_WINDOW_CAP` 放宽。
-- **[qoder] 减少请求体积**：模型请求体改用 zstd 压缩，上游不支持时自动回退为未压缩上传，降低大上下文请求的上传开销和排队概率。
-- **[workbuddy / command-code] 补齐 MiniMax M4**：WorkBuddy 中国区兜底目录加入 M4（1M 上下文、图像输入、五档推理），Command Code 为实时目录新增的 M4 补上离线能力行；其他线路已有的 M4 支持保持不变。
 
 ## 1.7.0 - 2026-12-04
 

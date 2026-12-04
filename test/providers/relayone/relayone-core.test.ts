@@ -200,6 +200,53 @@ describe('RelayOne OpenAI request mapping', () => {
     expect(input).toContainEqual({ type: 'function_call_output', call_id: 'call_a', output: 'ok' })
     expect(JSON.stringify(input.at(-1))).toContain('unavailable call missing')
   })
+  it('keeps a tool-result image as pixels instead of only its filename', () => {
+    const assistant = {
+      role: 'assistant',
+      content: [{ type: 'tool-call', id: 'call_img', name: 'read_image', arguments: '{}' }],
+    } as Message
+    const result = {
+      role: 'user',
+      content: [{
+        type: 'tool-result',
+        toolCallId: 'call_img',
+        content: [
+          { type: 'text', text: 'screenshot' },
+          {
+            type: 'image',
+            mimeType: 'image/png',
+            data: 'iVBORw0KGgo=',
+            attachment: { attachmentId: 'img1', name: 'answer.png' },
+          },
+        ],
+      }],
+    } as Message
+
+    const responses = buildRelayOneResponsesRequest(
+      options({ messages: [assistant, result] }), NO_RESOLVED_IMAGES, entry('gpt-6-astra'), defaultRelayOneSettings(),
+    )
+    const output = (responses.input as Record<string, unknown>[])
+      .find(item => item.type === 'function_call_output' && item.call_id === 'call_img')
+    expect(output).toBeDefined()
+    // The function output keeps the call id and text, and carries the image as
+    // an input_image part; a filename alone is not an image.
+    expect(JSON.stringify(output)).toContain('screenshot')
+    expect(JSON.stringify(output)).toContain('input_image')
+    expect(JSON.stringify(output)).toContain('data:image/png;base64,iVBORw0KGgo=')
+
+    const chat = buildRelayOneChatRequest(
+      options({ messages: [assistant, result] }), NO_RESOLVED_IMAGES, entry('gpt-6-astra'), defaultRelayOneSettings(),
+    )
+    const messages = chat.messages as Record<string, unknown>[]
+    const toolMessage = messages.find(message => message.role === 'tool')
+    expect(toolMessage).toMatchObject({ role: 'tool', tool_call_id: 'call_img' })
+    expect(JSON.stringify(toolMessage)).toContain('screenshot')
+    // Chat tool messages cannot carry image parts on every compatible gateway,
+    // so the image follows as a user message and still names the tool call.
+    const imageMessage = messages.find(message => message.role === 'user' && JSON.stringify(message).includes('data:image/png;base64,iVBORw0KGgo='))
+    expect(imageMessage).toBeDefined()
+    expect(JSON.stringify(imageMessage)).toContain('call_img')
+  })
   it('leaves the upstream default unset but forwards all seven explicit GPT efforts', () => {
     expect(buildRelayOneResponsesRequest(options(), NO_RESOLVED_IMAGES, entry('gpt-6-astra'), defaultRelayOneSettings())).not.toHaveProperty('reasoning')
     for (const value of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']) {
