@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **[relayone] 修复工具结果里的本地图片只送文件名**：`read_image` 等工具返回的图片此前被 `relayOneTextOf` 降成 `[image: 文件名]`，请求里没有任何图片载荷。Responses 现在把 `function_call_output.output` 扩为 `input_text` + `input_image` 数组；Chat 保持 `role:"tool"` 的调用 ID 与文字，并把图片作为紧随其后的用户消息发送，兼容不接受 tool 消息内图片的网关。离线请求映射测试直接断言 base64 图片载荷存在。
+
 ## 1.7.0 - 2026-12-04
 
 - **[minimax-m4] 新增精简思考示范开关（默认关闭）**：开启后在 MiniMax M4 的对话请求前按固定间隔插入笔记式思考示范，Qoder 以 `reasoning_content` 回放、MiniMax Code 以未签名 `thinking` 块回放，其余线路不放行。实测思考整体更短、答案不变。
